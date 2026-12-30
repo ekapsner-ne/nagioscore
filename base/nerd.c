@@ -43,6 +43,7 @@ static nebmodule nerd_mod; /* fake module to get our callbacks accepted */
 static struct nerd_channel **channels;
 static unsigned int num_channels, alloc_channels;
 static unsigned int chan_host_checks_id, chan_service_checks_id;
+static unsigned int chan_notifications_id;
 static unsigned int chan_opath_checks_id;
 
 
@@ -366,6 +367,34 @@ static int chan_opath_checks(int cb, void *data)
 	return 0;
 }
 
+static int chan_notifications(int cb, void *data)
+{
+	nebstruct_contact_notification_data *ds = (nebstruct_contact_notification_data *)data;
+	host *h;
+	service *s;
+	char *buf;
+	int len;
+
+	if(ds->type != NEBTYPE_CONTACTNOTIFICATION_START)
+		return 0;
+
+	if(channels[chan_notifications_id]->subscriptions == NULL)
+		return 0;
+
+	if (ds->notification_type == HOST_NOTIFICATION) {
+		h = (host *)ds->object_ptr;
+		len = asprintf(&buf, "Host %s %s %s from %d -> %d: %s\n", notification_reason_name(ds->reason_type), ds->contact_name, h->name, h->last_state, h->current_state, ds->output);
+	}
+	else {
+		s = (service *)ds->object_ptr;
+		h = s->host_ptr;
+		len = asprintf(&buf, "Service %s %s %s %s from %d -> %d: %s\n", notification_reason_name(ds->reason_type), ds->contact_name, h->name, s->description, s->last_state, s->current_state, ds->output);
+	}
+
+	nerd_broadcast(chan_notifications_id, buf, len);
+	free(buf);
+	return 0;
+}
 
 static int nerd_deinit(void)
 {
@@ -511,6 +540,9 @@ int nerd_init(void)
 	chan_opath_checks_id = nerd_mkchan("opathchecks",
 			"Host and service checks in gource's log format",
 			chan_opath_checks, nebcallback_flag(NEBCALLBACK_HOST_CHECK_DATA) | nebcallback_flag(NEBCALLBACK_SERVICE_CHECK_DATA));
+	chan_notifications_id = nerd_mkchan("notifications",
+			"Object notifications",
+			chan_notifications, nebcallback_flag(NEBCALLBACK_CONTACT_NOTIFICATION_DATA));
 
 	logit(NSLOG_INFO_MESSAGE, TRUE, "nerd: Fully initialized and ready to rock!\n");
 	return 0;
